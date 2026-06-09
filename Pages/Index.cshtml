@@ -1,0 +1,179 @@
+@page
+@model SimpleChat.Pages.IndexModel
+@{
+    ViewData["Title"] = "Простой Чат";
+}
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/css/chat.css">
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            💬 Простой Чат
+        </div>
+        
+        <div class="messages-area" id="messagesArea">
+            <div class="loading-message">Загрузка сообщений...</div>
+        </div>
+        
+        <div class="input-area">
+            <div class="username-input">
+                <input type="text" id="username" placeholder="Ваше имя" maxlength="50" value="@Model.CurrentUsername">
+            </div>
+            
+            <div class="message-input">
+                <input type="text" id="message" placeholder="Введите сообщение..." onkeypress="if(event.key==='Enter') sendMessage()">
+                <button onclick="sendMessage()">Отправить</button>
+            </div>
+            
+            <button class="refresh-btn" onclick="loadMessages()">🔄 Обновить чат</button>
+            
+            <div class="status" id="status"></div>
+        </div>
+    </div>
+
+    <script>
+        let currentUsername = localStorage.getItem('chat_username') || '@Model.CurrentUsername';
+        
+        // Загружаем сохраненное имя пользователя
+        if (currentUsername) {
+            document.getElementById('username').value = currentUsername;
+        }
+        
+        // Функция отправки сообщения
+        async function sendMessage() {
+            const username = document.getElementById('username').value.trim();
+            const message = document.getElementById('message').value.trim();
+            
+            if (!username) {
+                showStatus('Пожалуйста, введите ваше имя', 'error');
+                return;
+            }
+            
+            if (!message) {
+                showStatus('Пожалуйста, введите сообщение', 'error');
+                return;
+            }
+            
+            // Сохраняем имя пользователя
+            localStorage.setItem('chat_username', username);
+            currentUsername = username;
+            
+            showStatus('Отправка...', 'info');
+            
+            try {
+                const response = await fetch('/api/send', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ username: username, message: message })
+                });
+                
+                if (response.ok) {
+                    document.getElementById('message').value = '';
+                    showStatus('Сообщение отправлено!', 'success');
+                    await loadMessages();
+                    setTimeout(() => showStatus('', ''), 2000);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.error || 'Ошибка при отправке сообщения', 'error');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showStatus('Ошибка соединения с сервером', 'error');
+            }
+        }
+        
+        // Функция загрузки сообщений
+        async function loadMessages() {
+            try {
+                const response = await fetch('/api/messages');
+                const messages = await response.json();
+                
+                const messagesArea = document.getElementById('messagesArea');
+                const currentUser = document.getElementById('username').value.trim() || currentUsername;
+                
+                if (messages.length === 0) {
+                    messagesArea.innerHTML = '<div class="empty-message">Нет сообщений. Будьте первым!</div>';
+                    return;
+                }
+                
+                messagesArea.innerHTML = messages.map(msg => {
+                    const isCurrentUser = msg.username === currentUser;
+                    const messageClass = isCurrentUser ? 'my-message' : 'other-message';
+                    
+                    return `
+                        <div class="message ${messageClass}">
+                            <div class="message-header">
+                                <span class="message-username">${escapeHtml(msg.username)}</span>
+                                <span class="message-time">${escapeHtml(msg.timestamp)}</span>
+                            </div>
+                            <div class="message-content">${escapeHtml(msg.content)}</div>
+                        </div>
+                    `;
+                }).join('');
+                
+                // Автоскролл вниз
+                messagesArea.scrollTop = messagesArea.scrollHeight;
+            } catch (error) {
+                console.error('Error loading messages:', error);
+                document.getElementById('messagesArea').innerHTML = '<div class="error-message">Ошибка загрузки сообщений</div>';
+            }
+        }
+        
+        // Функция для отображения статуса
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('status');
+            if (!message) {
+                statusDiv.textContent = '';
+                statusDiv.className = 'status';
+                return;
+            }
+            
+            statusDiv.textContent = message;
+            statusDiv.className = `status status-${type}`;
+            
+            setTimeout(() => {
+                if (statusDiv.textContent === message) {
+                    statusDiv.textContent = '';
+                    statusDiv.className = 'status';
+                }
+            }, 3000);
+        }
+        
+        // Функция для экранирования HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Автообновление каждые 3 секунды
+        let autoRefresh = setInterval(loadMessages, 3000);
+        
+        // Загружаем сообщения при старте
+        loadMessages();
+        
+        // Обработчик изменения имени пользователя
+        document.getElementById('username').addEventListener('change', function() {
+            currentUsername = this.value.trim();
+            localStorage.setItem('chat_username', currentUsername);
+            loadMessages();
+        });
+        
+        // Остановка автообновления при уходе со страницы
+        window.addEventListener('beforeunload', function() {
+            if (autoRefresh) {
+                clearInterval(autoRefresh);
+            }
+        });
+    </script>
+</body>
+</html>
